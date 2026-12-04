@@ -72,12 +72,16 @@
 
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&display=swap" rel="stylesheet">
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #000;
+    html { background: #000; }
+    body { isolation: isolate; } /* Keep MindAR's camera video above the page background. */
+    html, body { margin: 0; height: 100%; overflow: hidden;
                  font-family: 'Kanit', system-ui, sans-serif; }
     #hud { position: fixed; top: 10px; left: 10px; right: 10px; z-index: 10;
            background: rgba(42,27,92,.85); color: #fff; border-radius: 12px;
            padding: 10px 12px; font-size: 15px; line-height: 1.5; }
     #hud b { color: #FFCE54; }
+    #cameraStart { margin-left: 8px; padding: 6px 14px; border: 0; border-radius: 999px;
+                   background: #FFCE54; color: #2A1B5C; font: inherit; cursor: pointer; }
     #cc { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 10;
           max-width: 88%; background: rgba(0,0,0,.78); color: #fff; font-size: 20px;
           padding: 8px 14px; border-radius: 10px; text-align: center; display: none; }
@@ -93,15 +97,18 @@
 </head>
 <body>
   <!-- ⑥ แก้ได้: ข้อความแนะนำผู้ใช้ (UI) · เขียนภาษาไทยได้ -->
-  <div id="hud" data-scan="📷 ส่องกล้องไปที่ <b>การ์ดแมว</b> ให้เห็นทั้งใบ"
-                data-found="เจอการ์ดแล้ว! <b>แตะที่แมว</b> เพื่อเล่นกับมัน">กำลังเปิดกล้อง… (กด "อนุญาต" ถ้าเบราว์เซอร์ถาม)</div>
+  <div id="hud">
+    <span id="cameraStatus" data-scan="📷 ส่องกล้องไปที่ <b>การ์ดแมว</b> ให้เห็นทั้งใบ"
+          data-found="เจอการ์ดแล้ว! <b>แตะที่แมว</b> เพื่อเล่นกับมัน">กำลังเตรียมกล้อง…</span>
+    <button id="cameraStart" type="button" hidden>เปิดกล้อง</button>
+  </div>
   <div id="cc" role="status" aria-live="polite"></div>
   <div id="debug"></div>
 
   <!-- ① แก้ได้: imageTargetSrc = ไฟล์ .mind ของการ์ดเป้าหมาย (สร้างจาก MindAR Compiler ดู README)
        filterMinCF / filterBeta ลดอาการโมเดลสั่น · ลองเพิ่ม/ลดแล้วจดผลในใบงานตอนที่ 3 -->
-  <a-scene mindar-image="imageTargetSrc: assets/cat-card.mind; filterMinCF: 0.0001; filterBeta: 0.001"
-           color-space="sRGB" renderer="colorManagement: true, physicallyCorrectLights"
+  <a-scene mindar-image="imageTargetSrc: assets/cat-card.mind; autoStart: false; uiLoading: no; uiError: no; filterMinCF: 0.0001; filterBeta: 0.001"
+           color-space="sRGB" renderer="alpha: true; colorManagement: true; physicallyCorrectLights: true"
            vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
 
     <!-- ② แก้ได้: ไฟล์โมเดลและเสียง อยู่ในโฟลเดอร์ assets (ชื่อไฟล์ต้องตรงทุกตัวอักษร) -->
@@ -153,7 +160,7 @@
   <script>
     // ===== ส่วนนี้ไม่ต้องแก้ · จัดการ UI สถานะ คำบรรยาย และโหมด ?debug =====
     const $ = s => document.querySelector(s);
-    const hud = $('#hud'), cc = $('#cc'), dbg = $('#debug');
+    const hud = $('#cameraStatus'), cc = $('#cc'), dbg = $('#debug');
     const DEBUG = new URLSearchParams(location.search).has('debug');
     let ccOn = true, ccTimer, taps = 0, found = false;
 
@@ -178,12 +185,54 @@
       }
     };
 
-    // คำเตือนเรื่อง HTTPS: เบราว์เซอร์ไม่ยอมเปิดกล้องบนเว็บที่ไม่ปลอดภัย
-    if (!window.isSecureContext) hud.innerHTML = '⚠️ ต้องเปิดผ่าน <b>https://</b> (เช่น GitHub Pages) กล้องจึงจะทำงาน';
-
     const scene = $('a-scene'), target = $('#target');
-    scene.addEventListener('arReady', () => { hud.innerHTML = hud.dataset.scan; });
-    scene.addEventListener('arError', () => { hud.innerHTML = '⚠️ เปิดกล้องไม่ได้ · ตรวจว่าอนุญาตกล้องแล้ว และไม่มีแอปอื่นใช้กล้องอยู่'; });
+    const cameraStart = $('#cameraStart');
+    if (!window.isSecureContext) {
+      hud.textContent = 'กรุณาเปิดลิงก์ HTTPS เพื่อใช้กล้อง';
+    } else if (!navigator.mediaDevices?.getUserMedia) {
+      hud.textContent = 'เบราว์เซอร์นี้เปิดกล้องไม่ได้ กรุณาเปิดลิงก์ใน Safari หรือ Chrome';
+    } else if (!window.AFRAME?.systems['mindar-image-system']) {
+      hud.textContent = 'โหลด AR ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้า';
+    } else {
+      const offerCamera = () => {
+        hud.textContent = 'แตะเพื่อเริ่มสแกนการ์ดแมว';
+        cameraStart.hidden = false;
+      };
+      if (scene.renderStarted) offerCamera();
+      else scene.addEventListener('renderstart', offerCamera, { once: true });
+    }
+
+    function playCamera(video) {
+      video.play().catch(() => {
+        hud.textContent = 'แตะเพื่อแสดงภาพจากกล้อง';
+        cameraStart.textContent = 'แสดงภาพกล้อง';
+        cameraStart.hidden = false;
+      });
+    }
+    cameraStart.addEventListener('click', () => {
+      cameraStart.hidden = true;
+      const ar = scene.systems['mindar-image-system'];
+      if (ar.video?.srcObject) {
+        hud.innerHTML = hud.dataset.scan;
+        playCamera(ar.video);
+        return;
+      }
+      hud.textContent = 'กำลังเปิดกล้อง… กดอนุญาตหากเบราว์เซอร์ถาม';
+      ar.start();
+      const video = ar.video;
+      video.addEventListener('loadedmetadata', () => playCamera(video), { once: true });
+    });
+    scene.addEventListener('arReady', () => {
+      if (cameraStart.hidden) hud.innerHTML = hud.dataset.scan;
+    });
+    scene.addEventListener('arError', () => {
+      // A failed permission request leaves an empty video in the page.
+      const video = scene.systems['mindar-image-system'].video;
+      if (video && !video.srcObject) video.remove();
+      hud.textContent = 'เปิดกล้องไม่ได้ กรุณาอนุญาตกล้องในการตั้งค่าเว็บไซต์ หากเปิดจากแอปแชต ให้เปิดลิงก์ใน Safari หรือ Chrome';
+      cameraStart.textContent = 'ลองอีกครั้ง';
+      cameraStart.hidden = false;
+    });
     target.addEventListener('targetFound', () => { found = true; LAB.tapped(taps); });
     target.addEventListener('targetLost', () => {
       found = false; hud.innerHTML = hud.dataset.scan;
