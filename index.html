@@ -23,13 +23,23 @@
       },
       init: function () {
         this.count = 0;
+        this.lastTapAt = 0;
         this.model = this.el.querySelector('[gltf-model]') || this.el;
         this.clips = [];
         this.model.addEventListener('model-loaded', e => {
           this.clips = (e.detail.model.animations || []).map(a => a.name);
           window.LAB.modelInfo(e.detail.model, this.clips);
         });
-        this.el.addEventListener('click', () => this.act());
+        this.el.addEventListener('click', () => {
+          const now = performance.now();
+          if (now - this.lastTapAt < 450) {
+            this.lastTapAt = 0;
+            window.LAB.showFunnyGif();
+            return;
+          }
+          this.lastTapAt = now;
+          this.act();
+        });
       },
       act: function () {
         const d = this.data, model = this.model;
@@ -85,6 +95,11 @@
     #cc { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 10;
           max-width: 88%; background: rgba(0,0,0,.78); color: #fff; font-size: 20px;
           padding: 8px 14px; border-radius: 10px; text-align: center; display: none; }
+    #funnyGif { position: fixed; inset: 0; z-index: 20; display: none; place-items: center;
+                padding: 24px; border: 0; background: rgba(0,0,0,.7); }
+    #funnyGif.show { display: grid; }
+    #funnyGif img { width: min(82vw, 60vh, 420px); max-height: 80vh; object-fit: contain;
+                    border-radius: 16px; }
     .bar { position: fixed; left: 0; right: 0; bottom: 16px; z-index: 10;
            display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 0 8px; }
     .bar button { border: 0; border-radius: 999px; padding: 10px 14px; font-size: 15px; font-family: inherit;
@@ -102,7 +117,10 @@
           data-found="เจอการ์ดแล้ว! <b>แตะที่แมว</b> เพื่อเล่นกับมัน">กำลังเตรียมกล้อง…</span>
     <button id="cameraStart" type="button" hidden>เปิดกล้อง</button>
   </div>
-  <div id="cc" role="status" aria-live="polite"></div>
+่  <div id="cc" role="status" aria-live="polite"></div>
+  <button id="funnyGif" type="button" aria-label="ปิด GIF แมว">
+    <img src="assets/funny-cat.gif" alt="แมวเต้น">
+  </button>
   <div id="debug"></div>
 
   <!-- ① แก้ได้: imageTargetSrc = ไฟล์ .mind ของการ์ดเป้าหมาย (สร้างจาก MindAR Compiler ดู README)
@@ -161,11 +179,18 @@
     // ===== ส่วนนี้ไม่ต้องแก้ · จัดการ UI สถานะ คำบรรยาย และโหมด ?debug =====
     const $ = s => document.querySelector(s);
     const hud = $('#cameraStatus'), cc = $('#cc'), dbg = $('#debug');
+    const funnyGif = $('#funnyGif');
+    let funnyGifTimer;
     const DEBUG = new URLSearchParams(location.search).has('debug');
     let ccOn = true, ccTimer, taps = 0, found = false;
 
     window.LAB = {
       soundOn: true,
+      showFunnyGif() {
+        funnyGif.classList.add('show');
+        clearTimeout(funnyGifTimer);
+        funnyGifTimer = setTimeout(() => funnyGif.classList.remove('show'), 5000);
+      },
       tapped(n) { taps = n; if (found) hud.innerHTML = hud.dataset.found + ` · แตะแล้ว <b>${n}</b> ครั้ง`; },
       caption(text) {
         if (!ccOn) return;
@@ -187,6 +212,7 @@
 
     const scene = $('a-scene'), target = $('#target');
     const cameraStart = $('#cameraStart');
+    funnyGif.addEventListener('click', () => funnyGif.classList.remove('show'));
     if (!window.isSecureContext) {
       hud.textContent = 'กรุณาเปิดลิงก์ HTTPS เพื่อใช้กล้อง';
     } else if (!navigator.mediaDevices?.getUserMedia) {
